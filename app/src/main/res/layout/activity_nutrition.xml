@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Select Plant"
+        android:textStyle="bold"/>
+
+    <Spinner
+        android:id="@+id/plantSpinner"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:minHeight="48dp"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="Growth Stage"
+        android:textStyle="bold"/>
+
+    <Spinner
+        android:id="@+id/stageSpinner"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:minHeight="48dp"/>
+
+    <TextView
+        android:id="@+id/recommendText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:text="Recommended Moisture: 50%"
+        android:textSize="18sp"
+        android:textStyle="bold"/>
+
+    <Button
+        android:id="@+id/applyButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:text="Apply"/>
+
+</LinearLayout>

@@ -1,0 +1,29 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- BACKGROUND -->
+    <item android:id="@android:id/background">
+        <shape android:shape="ring"
+            android:useLevel="false"
+            android:thickness="20dp"
+            android:innerRadiusRatio="3">
+
+            <solid android:color="#00000000"/>
+
+            <stroke
+                android:width="20dp"
+                android:color="#D3D3D3"/>
+        </shape>
+    </item>
+
+    <!-- PROGRESS -->
+    <item android:id="@android:id/progress">
+        <shape android:shape="ring"
+            android:useLevel="true"
+            android:thickness="20dp"
+            android:innerRadiusRatio="3">
+
+            <solid android:color="#6200EE"/>
+        </shape>
+    </item>
+
+</layer-list>

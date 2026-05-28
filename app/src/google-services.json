@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "368502511015",
+    "firebase_url": "https://tuoi-cay-tu-dong-ec4b9-default-rtdb.firebaseio.com",
+    "project_id": "tuoi-cay-tu-dong-ec4b9",
+    "storage_bucket": "tuoi-cay-tu-dong-ec4b9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:368502511015:android:8ab3d1e9e8f2ce2a3b9282",
+        "android_client_info": {
+          "package_name": "com.example.myapplication2"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAm4EXmF4U5ZJtCNe2NYCr4U962UmB5s9k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
