@@ -1,151 +1,333 @@
 #include <WiFi.h>
-#include <Firebase.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
 
-#define REFERENCE_URL "https://project-2-6876f-default-rtdb.asia-southeast1.firebasedatabase.app/"
+#define WIFI_SSID "PhamQuangTrung"
+#define WIFI_PASSWORD "h4ymwyx6"
+
+#define FIREBASE_URL "https://project-2-6876f-default-rtdb.asia-southeast1.firebasedatabase.app"
+
 #define ADC_MAX 4095
 
-// ================= WIFI =================
-char ssid[] = "PhamQuangTrung";
-char pass[] = "h4ymwyx6";
-
-// ================= FIREBASE =================
-Firebase fb(REFERENCE_URL);
-
 // ================= PIN =================
+
 const int soilPin = 35;
 const int pumpPin = 25;
 const int ledOn = 22;
 const int ledOff = 23;
 
-// ================= STATE =================
-bool autoMode = true;
-bool manualMode = false;
-bool pumpState = false;
+// ================= SHARED DATA =================
 
-int soilPercent = 0;
-int threshold = 50;
+volatile int soilPercent = 0;
+volatile bool pumpState = false;
 
-// ================= TIMER =================
-unsigned long lastHeartbeat = 0;
-unsigned long lastSensorTime = 0;
-unsigned long lastFirebaseTime = 0;
-unsigned long lastWiFiCheck = 0;
-unsigned long pumpStartTime = 0;
+volatile bool autoMode = true;
+volatile bool manualMode = false;
+volatile int threshold = 50;
 
-// ================= CONFIG =================
-const unsigned long HEARTBEAT_INTERVAL = 2000;
-const unsigned long SENSOR_INTERVAL = 500;
-const unsigned long FIREBASE_INTERVAL = 2000;
-const unsigned long MIN_PUMP_TIME = 3000;
+SemaphoreHandle_t dataMutex;
 
-// ================= UTILS =================
-int convertMoisture(int raw) {
-  return 100 - (raw * 100 / ADC_MAX);
+// =======================================
+
+int convertMoisture(int raw)
+{
+    return 100 - ((raw * 100) / ADC_MAX);
 }
 
-// ================= PUMP =================
-void startPump() {
-  if (pumpState) return;
+// =======================================
 
-  pumpState = true;
-  pumpStartTime = millis();
+void applyPumpHardware(bool state)
+{
+    digitalWrite(pumpPin, state ? HIGH : LOW);
 
-  digitalWrite(pumpPin, HIGH);
-  digitalWrite(ledOn, HIGH);
-  digitalWrite(ledOff, LOW);
+    digitalWrite(ledOn, state ? HIGH : LOW);
+    digitalWrite(ledOff, state ? LOW : HIGH);
 
-  Serial.println("PUMP ON");
+    Serial.printf(
+        "[PUMP] %s\n",
+        state ? "ON" : "OFF"
+    );
 }
 
-void stopPump() {
-  if (!pumpState) return;
-  // Đảm bảo chạy tối thiểu MIN_PUMP_TIME để tránh đóng/ngắt rơ-le liên tục
-  if (millis() - pumpStartTime < MIN_PUMP_TIME) return;
+// =======================================
 
-  pumpState = false;
+void uploadSensorData()
+{
+    HTTPClient http;
 
-  digitalWrite(pumpPin, LOW);
-  digitalWrite(ledOn, LOW);
-  digitalWrite(ledOff, HIGH);
+    String url = String(FIREBASE_URL) + "/sensor.json";
 
-  Serial.println("PUMP OFF");
+    http.begin(url);
+    http.addHeader("Content-Type", "application/json");
+
+    String json =
+        "{\"soil\":" +
+        String(soilPercent) +
+        ",\"pump\":" +
+        String(pumpState ? "true" : "false") +
+        "}";
+
+    int code = http.PUT(json);
+
+    Serial.printf(
+        "[UPLOAD] HTTP=%d Soil=%d Pump=%d\n",
+        code,
+        soilPercent,
+        pumpState
+    );
+
+    http.end();
 }
 
-// ================= FIREBASE =================
-void syncFirebase() {
-  fb.getBool("control/isAuto", autoMode);
-  fb.getBool("control/isManual", manualMode);
-  fb.getInt("control/threshold", threshold);
+// =======================================
 
-  fb.setInt("sensor/soil", soilPercent);
-  fb.setBool("sensor/pump", pumpState);
+void uploadHeartbeat()
+{
+    HTTPClient http;
+
+    String url =
+        String(FIREBASE_URL) +
+        "/device/lastSeen.json";
+
+    http.begin(url);
+    http.addHeader("Content-Type", "application/json");
+
+    int code = http.PUT(String(millis()));
+
+    Serial.printf(
+        "[HEARTBEAT] HTTP=%d\n",
+        code
+    );
+
+    http.end();
 }
 
-// ================= SETUP =================
-void setup() {
-  Serial.begin(115200);
+// =======================================
 
-  pinMode(soilPin, INPUT);
-  pinMode(pumpPin, OUTPUT);
-  pinMode(ledOn, OUTPUT);
-  pinMode(ledOff, OUTPUT);
+void readControl()
+{
+    HTTPClient http;
 
-  digitalWrite(pumpPin, LOW);
+    String url =
+        String(FIREBASE_URL) +
+        "/control.json";
 
-  WiFi.begin(ssid, pass);
-  Serial.print("Connecting WiFi");
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(300);
-    Serial.print(".");
-  }
-  Serial.println("\nWiFi Connected!");
-}
+    http.begin(url);
 
-// ================= LOOP =================
-void loop() {
-  unsigned long now = millis();
+    int code = http.GET();
 
-  // =====================================================
-  // 1. ƯU TIÊN CAO NHẤT: ĐỌC CẢM BIẾN & ĐIỀU KHIỂN BƠM
-  // =====================================================
-  if (now - lastSensorTime >= SENSOR_INTERVAL) {
-    lastSensorTime = now;
-    int raw = analogRead(soilPin);
-    soilPercent = constrain(convertMoisture(raw), 0, 100);
-  }
+    if(code == HTTP_CODE_OK)
+    {
+        String payload = http.getString();
 
-  // Logic chạy bơm luôn được thực thi mượt mà
-  if (autoMode) {
-    if (soilPercent < threshold) startPump();
-    else stopPump();
-  } else {
-    if (manualMode) startPump();
-    else stopPump();
-  }
+        StaticJsonDocument<256> doc;
 
-  // =====================================================
-  // 2. DUY TRÌ WIFI & TỰ ĐỘNG RECONNECT
-  // =====================================================
-  if (WiFi.status() != WL_CONNECTED) {
-    if (now - lastWiFiCheck >= 5000) {
-      Serial.println("WiFi disconnected. Reconnecting...");
-      WiFi.disconnect();
-      WiFi.reconnect();
-      lastWiFiCheck = now;
+        DeserializationError err =
+            deserializeJson(doc, payload);
+
+        if(!err)
+        {
+            bool newAuto =
+                doc["isAuto"] | true;
+
+            bool newManual =
+                doc["isManual"] | false;
+
+            int newThreshold =
+                doc["threshold"] | 50;
+
+            if(xSemaphoreTake(
+                    dataMutex,
+                    pdMS_TO_TICKS(100)))
+            {
+                autoMode = newAuto;
+                manualMode = newManual;
+                threshold = newThreshold;
+
+                xSemaphoreGive(dataMutex);
+            }
+
+            Serial.printf(
+                "[CONTROL] Auto=%d Manual=%d Threshold=%d\n",
+                autoMode,
+                manualMode,
+                threshold
+            );
+        }
     }
-    return; 
-  }
+    else
+    {
+        Serial.printf(
+            "[CONTROL] GET FAIL HTTP=%d\n",
+            code
+        );
+    }
 
-  // =====================================================
-  // 3. ĐỒNG BỘ FIREBASE (Chỉ chạy khi có mạng)
-  // =====================================================
-  if (now - lastHeartbeat >= HEARTBEAT_INTERVAL) {
-    lastHeartbeat = now;
-    fb.setInt("device/lastSeen", now);
-  }
+    http.end();
+}
 
-  if (now - lastFirebaseTime >= FIREBASE_INTERVAL) {
-    lastFirebaseTime = now;
-    syncFirebase();
-  }
+// =======================================
+
+void TaskSensor(void *pv)
+{
+    for(;;)
+    {
+        int raw = analogRead(soilPin);
+
+        int moisture =
+            constrain(
+                convertMoisture(raw),
+                0,
+                100);
+
+        bool newPump = false;
+
+        if(xSemaphoreTake(
+                dataMutex,
+                pdMS_TO_TICKS(100)))
+        {
+            soilPercent = moisture;
+
+            if(autoMode)
+            {
+                if(soilPercent <
+                   (threshold - 5))
+                {
+                    newPump = true;
+                }
+                else if(
+                    soilPercent >
+                    (threshold + 5))
+                {
+                    newPump = false;
+                }
+                else
+                {
+                    newPump = pumpState;
+                }
+            }
+            else
+            {
+                newPump = manualMode;
+            }
+
+            pumpState = newPump;
+
+            xSemaphoreGive(dataMutex);
+        }
+
+        applyPumpHardware(newPump);
+
+        Serial.printf(
+            "[SENSOR] Raw=%d Soil=%d%%\n",
+            raw,
+            moisture
+        );
+
+        vTaskDelay(
+            pdMS_TO_TICKS(500));
+    }
+}
+
+// =======================================
+
+void TaskNetwork(void *pv)
+{
+    unsigned long lastUpload = 0;
+    unsigned long lastControl = 0;
+    unsigned long lastHeartbeat = 0;
+
+    for(;;)
+    {
+        if(WiFi.status() == WL_CONNECTED)
+        {
+            unsigned long now = millis();
+
+            if(now - lastControl > 2000)
+            {
+                readControl();
+                lastControl = now;
+            }
+
+            if(now - lastUpload > 2000)
+            {
+                uploadSensorData();
+                lastUpload = now;
+            }
+
+            if(now - lastHeartbeat > 30000)
+            {
+                uploadHeartbeat();
+                lastHeartbeat = now;
+            }
+        }
+        else
+        {
+            Serial.println(
+                "[WIFI] Disconnected");
+        }
+
+        vTaskDelay(
+            pdMS_TO_TICKS(200));
+    }
+}
+
+// =======================================
+
+void setup()
+{
+    Serial.begin(115200);
+
+    pinMode(soilPin, INPUT);
+
+    pinMode(pumpPin, OUTPUT);
+    pinMode(ledOn, OUTPUT);
+    pinMode(ledOff, OUTPUT);
+
+    dataMutex = xSemaphoreCreateMutex();
+
+    Serial.println();
+    Serial.println("Connecting WiFi...");
+
+    WiFi.begin(
+        WIFI_SSID,
+        WIFI_PASSWORD);
+
+    while(WiFi.status()
+          != WL_CONNECTED)
+    {
+        delay(500);
+        Serial.print(".");
+    }
+
+    Serial.println();
+    Serial.println("WiFi Connected");
+
+    Serial.print("IP: ");
+    Serial.println(
+        WiFi.localIP());
+
+    xTaskCreatePinnedToCore(
+        TaskSensor,
+        "SensorTask",
+        4096,
+        NULL,
+        1
+        NULL,
+        1);
+
+    xTaskCreatePinnedToCore(
+        TaskNetwork,
+        "NetworkTask",
+        8192,
+        NULL,
+        1,
+        NULL,
+        0);
+}
+
+void loop()
+{
+    vTaskDelay(
+        pdMS_TO_TICKS(1000));
 }
